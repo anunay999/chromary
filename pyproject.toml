@@ -1,0 +1,7 @@
+[tool.uv.workspace]
+members = ["backend"]
+
+[dependency-groups]
+dev = [
+    "playwright>=1.57.0",
+]
