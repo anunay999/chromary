@@ -1,4 +1,4 @@
-# Browser-as-a-Service API
+# chromary - Browser-as-a-Service API
 
 A minimal **Browserless-like service** that allows users to programmatically create and manage headless browser instances on demand.
 
