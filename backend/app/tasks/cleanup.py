@@ -3,6 +3,7 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import and_
 from sqlmodel import Session, select
 
 from app.core.db import engine
@@ -96,24 +97,32 @@ async def cleanup_expired_browsers() -> int:
     now = datetime.now(timezone.utc)
 
     with Session(engine) as session:
-        # Get all browsers that are expired
+        # Get all active browsers (we'll check expiration in Python to handle timezone issues)
         statement = select(BrowserInstance).where(
             BrowserInstance.status.in_(
                 [BrowserStatus.RUNNING, BrowserStatus.SLEEPING, BrowserStatus.PENDING]
             ),
-            BrowserInstance.expires_at < now,
+            BrowserInstance.expires_at.isnot(None),
         )
         browsers = session.exec(statement).all()
 
         for browser in browsers:
-            logger.info(f"Browser {browser.id} has expired, stopping")
-            browser.status = BrowserStatus.STOPPED
-            browser.updated_at = now
-            session.add(browser)
+            # Normalize expires_at to timezone-aware UTC for comparison
+            expires_at = browser.expires_at
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            
+            if expires_at < now:
+                logger.info(f"Browser {browser.id} has expired (expired at {expires_at}, now {now}), stopping")
+                browser.status = BrowserStatus.STOPPED
+                # Ensure expired browsers show past expiry
+                browser.expires_at = now
+                browser.updated_at = now
+                session.add(browser)
 
-            # Stop the actual browser process if running
-            await browser_manager.stop_browser(browser.id)
-            stopped_count += 1
+                # Stop the actual browser process if running
+                await browser_manager.stop_browser(browser.id)
+                stopped_count += 1
 
         session.commit()
 

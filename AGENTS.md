@@ -12,8 +12,6 @@ Building a browser-as-a-service platform that allows users to programmatically c
 | Phase 2 | ✅ Completed | Browser Lifecycle Management (Playwright) |
 | Phase 3 | ✅ Completed | WebSocket Proxy for CDP Connections |
 | Phase 4 | ✅ Completed | Background Tasks (Idle/Expiry Cleanup) |
-| Phase 5 | ⏸️ Deferred | Horizontal Scaling (Redis) |
-| Phase 6 | ⏸️ Deferred | Authentication & User Quotas |
 
 ---
 
@@ -288,7 +286,7 @@ curl -X DELETE http://localhost:8000/api/v1/browsers/{id}
 
 ## Design Decisions
 
-1. **No Authentication (Phase 6 deferred)**: Uses global concurrent browser quota instead of per-user limits
+1. **No Authentication**: Uses global concurrent browser quota instead of per-user limits
 2. **Soft Delete**: DELETE endpoint sets status to STOPPED rather than removing from database
 3. **Status-Based Lifecycle**: Browser can only be updated when PENDING or SLEEPING
 4. **Keepalive Wakes Browsers**: Calling keepalive on SLEEPING browser transitions to RUNNING
@@ -306,6 +304,3 @@ curl -X DELETE http://localhost:8000/api/v1/browsers/{id}
 - All browsers visible to all clients (no auth/ownership yet)
 
 ---
-
-Last Updated: 2026-01-22
-Phases 1-4 Completed By: Claude (Opus 4.5)

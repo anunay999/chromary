@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
     FRONTEND_HOST: str = "http://localhost:5173"
     ENVIRONMENT: Literal["local", "staging", "production"] = "local"
+    
+    # Public API base URL for WebSocket endpoints (defaults to localhost for development)
+    # In production, set this to your public domain (e.g., https://api.example.com)
+    # The WebSocket URL will automatically use wss:// for https:// URLs
+    PUBLIC_API_BASE_URL: str = "http://localhost:8000"
 
     BACKEND_CORS_ORIGINS: Annotated[
         list[AnyUrl] | str, BeforeValidator(parse_cors)

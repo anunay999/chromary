@@ -38,6 +38,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard"
 import { handleError } from "@/utils"
@@ -120,9 +130,10 @@ function BrowsersPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [idleTimeout, setIdleTimeout] = useState(300)
   const [maxLifetime, setMaxLifetime] = useState(3600)
+  const [statusFilter, setStatusFilter] = useState<"running" | "sleeping" | "closed" | "all">("all")
   const [, copy] = useCopyToClipboard()
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["browsers"],
     queryFn: listBrowsers,
     refetchInterval: 2500,
@@ -132,6 +143,22 @@ function BrowsersPage() {
     () => data?.data.filter((browser) => browser.status === "running").length ?? 0,
     [data],
   )
+
+  const filteredBrowsers = useMemo(() => {
+    if (!data?.data) return []
+    if (statusFilter === "all") {
+      return data.data.filter(
+        (browser) =>
+          browser.status === "running" ||
+          browser.status === "sleeping" ||
+          browser.status === "stopped"
+      )
+    }
+    if (statusFilter === "closed") {
+      return data.data.filter((browser) => browser.status === "stopped")
+    }
+    return data.data.filter((browser) => browser.status === statusFilter)
+  }, [data, statusFilter])
 
   const createMutation = useMutation({
     mutationFn: createBrowser,
@@ -265,6 +292,25 @@ function BrowsersPage() {
         </Card>
       </div>
 
+      <div className="flex items-center justify-between">
+        <Tabs value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}>
+          <TabsList>
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="running">Running</TabsTrigger>
+            <TabsTrigger value="sleeping">Sleeping</TabsTrigger>
+            <TabsTrigger value="closed">Closed</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={() => refetch()}
+          disabled={isFetching}
+        >
+          <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+        </Button>
+      </div>
+
       <div className="rounded-lg border">
         <Table>
           <TableHeader>
@@ -283,8 +329,8 @@ function BrowsersPage() {
                   Loading browsers...
                 </TableCell>
               </TableRow>
-            ) : data?.data.length ? (
-              data.data.map((browser) => (
+            ) : filteredBrowsers.length ? (
+              filteredBrowsers.map((browser) => (
                 <BrowserRow
                   key={browser.id}
                   browser={browser}
@@ -297,7 +343,9 @@ function BrowsersPage() {
             ) : (
               <TableRow>
                 <TableCell colSpan={5} className="py-10 text-center">
-                  No browsers yet. Create one to get started.
+                  {statusFilter === "all"
+                    ? "No browsers yet. Create one to get started."
+                    : `No ${statusFilter} browsers found.`}
                 </TableCell>
               </TableRow>
             )}
@@ -323,16 +371,28 @@ function BrowserRow({
 }) {
   return (
     <TableRow>
-      <TableCell className="font-mono text-xs">
-        {browser.id.slice(0, 8)}...
+      <TableCell>
+        <div className="flex items-center gap-2">
+          <code className="font-mono text-sm text-foreground">
+            {browser.id.slice(0, 8)}...
+          </code>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            onClick={() => onCopy(browser.id)}
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </Button>
+        </div>
       </TableCell>
       <TableCell>
-        <StatusBadge status={browser.status} />
+        <StatusBadge status={browser.status} errorMessage={browser.error_message} />
       </TableCell>
       <TableCell>
         {browser.websocket_url ? (
           <div className="flex items-center gap-2">
-            <code className="line-clamp-1 max-w-[240px] rounded bg-muted px-2 py-1 text-xs">
+            <code className="line-clamp-1 max-w-[240px] rounded bg-muted px-2 py-1 text-xs text-foreground font-mono">
               {browser.websocket_url}
             </code>
             <Button
@@ -348,7 +408,9 @@ function BrowserRow({
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell>{formatExpires(browser.expires_at)}</TableCell>
+      <TableCell>
+        <ExpiresCell expiresAt={browser.expires_at} status={browser.status} />
+      </TableCell>
       <TableCell className="text-right">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -390,21 +452,125 @@ function BrowserRow({
   )
 }
 
-function StatusBadge({ status }: { status: BrowserStatus }) {
-  switch (status) {
-    case "running":
-      return <Badge>running</Badge>
-    case "pending":
-      return <Badge variant="secondary">pending</Badge>
-    case "sleeping":
-      return <Badge variant="outline">sleeping</Badge>
-    case "error":
-      return <Badge variant="destructive">error</Badge>
-    case "stopped":
-      return <Badge variant="secondary">stopped</Badge>
-    default:
-      return <Badge variant="outline">{status}</Badge>
+function StatusBadge({
+  status,
+  errorMessage,
+}: {
+  status: BrowserStatus
+  errorMessage?: string | null
+}) {
+  const badge = (() => {
+    switch (status) {
+      case "running":
+        return <Badge>running</Badge>
+      case "pending":
+        return <Badge variant="secondary">pending</Badge>
+      case "sleeping":
+        return <Badge variant="outline">sleeping</Badge>
+      case "error":
+        return <Badge variant="destructive">error</Badge>
+      case "stopped":
+        return <Badge variant="secondary">stopped</Badge>
+      default:
+        return <Badge variant="outline">{status}</Badge>
+    }
+  })()
+
+  // If error status with message, wrap in tooltip
+  if (status === "error" && errorMessage) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div className="inline-block">{badge}</div>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-[300px]">
+          <p className="font-medium mb-1">Error Details:</p>
+          <p className="text-sm">{errorMessage}</p>
+        </TooltipContent>
+      </Tooltip>
+    )
   }
+
+  return badge
+}
+
+function ExpiresCell({
+  expiresAt,
+  status,
+}: {
+  expiresAt: string | null
+  status: BrowserStatus
+}) {
+  if (!expiresAt) {
+    return <span className="text-muted-foreground">—</span>
+  }
+
+  const normalizedExpiresAt = normalizeToUtc(expiresAt)
+  const target = new Date(normalizedExpiresAt).getTime()
+  const diff = target - Date.now()
+  if (Number.isNaN(target)) {
+    return <span className="text-muted-foreground">—</span>
+  }
+
+  const isExpired = diff <= 0
+  const absDiff = Math.abs(diff)
+
+  // Format time difference
+  const minutes = Math.floor(absDiff / 60000)
+  let timeText: string
+  
+  if (minutes < 60) {
+    timeText = `${minutes}m`
+  } else {
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) {
+      timeText = `${hours}h ${minutes % 60}m`
+    } else {
+      const days = Math.floor(hours / 24)
+      timeText = `${days}d ${hours % 24}h`
+    }
+  }
+
+  const isActive =
+    status === "running" || status === "sleeping" || status === "pending"
+
+  // If expired, show when it expired (with "ago")
+  if (isExpired) {
+    return (
+      <span
+        className={
+          isActive ? "text-yellow-600 dark:text-yellow-500" : "text-muted-foreground"
+        }
+        title={isActive ? `Expired ${timeText} ago (should be future)` : `Expired ${timeText} ago`}
+      >
+        {timeText} ago
+      </span>
+    )
+  }
+
+  // Active browsers should show time remaining (in the future)
+  if (isActive) {
+    if (minutes < 5) {
+      return (
+        <span className="text-yellow-600 dark:text-yellow-500 font-medium">
+          in {timeText}
+        </span>
+      )
+    }
+    return <span className="text-foreground">in {timeText}</span>
+  }
+
+  // Stopped/error browsers show elapsed time
+  return <span className="text-muted-foreground">{timeText} ago</span>
+}
+
+function normalizeToUtc(value: string): string {
+  // If the string already has a timezone offset or Z, keep it.
+  if (/[zZ]|[+-]\d{2}:\d{2}$/.test(value)) {
+    return value
+  }
+  // Assume UTC when timezone is missing to avoid local-time shifts.
+  return `${value}Z`
 }
 
 function formatExpires(expiresAt: string | null) {
